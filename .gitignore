@@ -1,0 +1,31 @@
+# Gradle and Android build output
+.gradle/
+**/build/
+captures/
+*.apk
+*.aab
+
+# Local Android Studio/SDK configuration
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Kotlin/Java generated files
+*.class
+out/
+
+# Local machine and secret material
+.env
+.env.*
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+secrets.properties
+
+# Temporary/log files
+*.log
+tmp/
+temp/
+
