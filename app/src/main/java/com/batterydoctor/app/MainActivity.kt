@@ -1,64 +1,207 @@
 package com.batterydoctor.app
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.batterydoctor.app.data.*
+import com.batterydoctor.app.data.BatterySnapshot
+import com.batterydoctor.app.data.DiagnosticState
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS); setContent { BatteryDoctorTheme { App() } } }
-}
-
-private val Navy = Color(0xFF090B12); private val Card = Color(0xFF141824); private val Mint = Color(0xFF66E3B4); private val Muted = Color(0xFF98A0B2)
-@Composable fun BatteryDoctorTheme(content: @Composable () -> Unit) { MaterialTheme(colorScheme = darkColorScheme(background = Navy, surface = Card, primary = Mint, onPrimary = Color.Black, onBackground = Color.White, onSurface = Color.White, secondary = Color(0xFF8BA7FF)), content = content) }
-
-private enum class Page(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) { HOME("Home", Icons.Default.Home), HEALTH("Battery Health", Icons.Default.BatteryFull), DRAIN("Drain Analyzer", Icons.Default.Timeline), OPTIMIZE("Optimization", Icons.Default.AutoFixHigh), DEVICE("Device Info", Icons.Default.PhoneAndroid), SETTINGS("Settings", Icons.Default.Settings) }
-
-@Composable private fun App(vm: DiagnosticsViewModel = viewModel()) {
-    var page by remember { mutableStateOf(Page.HOME) }; val state by vm.state.collectAsState()
-    Scaffold(containerColor = Navy, bottomBar = { NavigationBar(containerColor = Card) { Page.entries.forEach { p -> NavigationBarItem(selected = page == p, onClick = { page = p }, icon = { Icon(p.icon, null) }, label = { Text(p.title.substringBefore(' '), maxLines = 1) }) } } }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) { Header(page.title, vm::refresh); Box(Modifier.weight(1f)) { when (page) { Page.HOME -> Home(state, onMore = { page = Page.HEALTH }); Page.HEALTH -> Health(state); Page.DRAIN -> Drain(state); Page.OPTIMIZE -> Optimize(); Page.DEVICE -> Device(state); Page.SETTINGS -> Settings() } } }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        setContent { BatteryDoctorTheme { App() } }
     }
 }
 
-@Composable private fun Header(title: String, refresh: () -> Unit) { Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Column { Text("BATTERY DOCTOR", color = Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold); Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }; IconButton(refresh) { Icon(Icons.Default.Refresh, "Refresh") } } }
-@Composable private fun Scroll(content: @Composable ColumnScope.() -> Unit) { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = { item { Column(verticalArrangement = Arrangement.spacedBy(14.dp), content = content) } }) }
-@Composable private fun Home(s: DiagnosticState, onMore: () -> Unit) { Scroll { BatteryHero(s.battery); Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Metric("Temperature", s.battery.temperatureC?.let { "%.1f°C".format(it) } ?: "Unavailable", Icons.Default.Thermostat, Modifier.weight(1f)); Metric("Voltage", s.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", Icons.Default.Bolt, Modifier.weight(1f)) }; Section("Today") { Text("Battery level history", color = Muted); MiniChart(s.history); Text(if (s.history.size > 1) "${s.history.last()}% current • ${s.history.first()}% oldest sample" else "Collecting samples in the background", color = Muted, style = MaterialTheme.typography.bodySmall) }; Button(onMore, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("View battery health") } } }
-@Composable private fun BatteryHero(b: BatterySnapshot) { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(24.dp)) { Row(Modifier.padding(22.dp), verticalAlignment = Alignment.CenterVertically) { ProgressRing(b.level); Spacer(Modifier.width(20.dp)); Column { Text("Battery status", color = Muted); Text(b.status, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(b.source, color = Mint); Text("${b.technology} chemistry", color = Muted, style = MaterialTheme.typography.bodySmall) } } } }
-@Composable private fun ProgressRing(level: Int) { val progress by animateFloatAsState(level / 100f, label = "battery"); Box(Modifier.size(116.dp), Alignment.Center) { Canvas(Modifier.fillMaxSize()) { drawArc(Color(0xFF252B3A), -90f, 360f, false, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round)); drawArc(Mint, -90f, 360f * progress, false, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round)) }; Text("$level%", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) } }
-@Composable private fun Health(s: DiagnosticState) { Scroll { BatteryHero(s.battery); Section("Health estimate") { InfoRow("Estimated health", s.battery.capacityMah?.let { "Hardware reading" } ?: "Unavailable on this device", "Android does not expose a universal health percentage."); InfoRow("Charge counter", s.battery.chargeCounterMah?.let { "$it mAh" } ?: "Unavailable", "Reported by BatteryManager when supported"); InfoRow("Wear", "Not calculated", "Requires a reliable design-capacity baseline"); InfoRow("Cycle count", "Unavailable", "Not part of the public Android API on most devices") }; Notice("Accurate note", "Software cannot chemically restore lost lithium-ion capacity. Calibration may improve percentage readings, but it cannot reverse battery aging.") } }
-@Composable private fun Drain(s: DiagnosticState) { Scroll { Section("Drain analyzer") { Text("Local battery samples", color = Muted); MiniChart(s.history); InfoRow("Average drain", "Collecting data", "At least two time-separated samples are needed"); InfoRow("Screen-on drain", "Unavailable", "Android restricts per-app and screen attribution without privileged access"); InfoRow("High-drain apps", "Unavailable", "System battery statistics are protected on many devices") }; Notice("Privacy", "Samples stay on this device. Battery Doctor does not need your app usage, contacts, or location data.") } }
-@Composable private fun Optimize() { Scroll { Text("Recommendations", color = Muted); Recommendation("Battery Saver", "Turn it on during travel or when you need extra runway.", Icons.Default.BatterySaver); Recommendation("Screen brightness", "Adaptive brightness and a shorter timeout are usually the biggest safe wins.", Icons.Default.Brightness6); Recommendation("Background activity", "Review heavy apps in Android Settings > Battery. Battery Doctor cannot silently restrict them.", Icons.Default.Apps); Recommendation("Charging temperature", "Remove heat sources and avoid charging under pillows or in direct sun.", Icons.Default.Thermostat); Recommendation("80% habit", "An 80% target can reduce time at high voltage, but Battery Doctor cannot control charging limits.", Icons.Default.Favorite) } }
-@Composable private fun Device(s: DiagnosticState) { val d = s.device; Scroll { Section("Device") { InfoRow("Brand / model", "${d.brand} ${d.model}", d.manufacturer); InfoRow("Android", d.android, "SDK ${d.sdk}"); InfoRow("CPU", d.cpu, "Public architecture information"); InfoRow("RAM", "${d.ramAvailable} free", "${d.ramTotal} total"); InfoRow("Storage", "${d.storageFree} free", "${d.storageUsed} used / ${d.storageTotal} total"); InfoRow("Display", d.resolution, d.refreshRate); InfoRow("Uptime", d.uptime, "Since last reboot"); InfoRow("Network", d.network, "Active network status") } } }
-@Composable private fun Settings() { Scroll { Section("Settings") { InfoRow("Charging alerts", "Notifications enabled", "Permission is requested on first launch"); InfoRow("Sampling", "On app refresh", "Android background limits are respected"); InfoRow("Data", "On-device only", "No account or cloud sync") }; Notice("About unavailable data", "Design capacity, cycle count, per-app drain, and charge-limit control depend on OEM hardware or privileged system APIs and may not be available to regular apps.") } }
+private val Navy = Color(0xFF090B12)
+private val Card = Color(0xFF141824)
+private val Mint = Color(0xFF66E3B4)
+private val Muted = Color(0xFF98A0B2)
+
+@Composable fun BatteryDoctorTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Navy, surface = Card, primary = Mint, onPrimary = Color.Black, onBackground = Color.White, onSurface = Color.White, secondary = Color(0xFF8BA7FF)), content = content)
+}
+
+private enum class Page(val title: String, val icon: ImageVector) {
+    HOME("Home", Icons.Default.Home), BATTERY("Battery", Icons.Default.BatteryFull), DRAIN("Drain", Icons.Default.Timeline),
+    OPTIMIZE("Optimize", Icons.Default.AutoFixHigh), DEVICE("Device", Icons.Default.PhoneAndroid), SETTINGS("Settings", Icons.Default.Settings)
+}
+
+@Composable private fun App(vm: DiagnosticsViewModel = viewModel()) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val state by vm.state.collectAsState()
+    var pageKey by rememberSaveable { mutableStateOf(Page.HOME.name) }
+    val page = Page.valueOf(pageKey)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.refresh() }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    Scaffold(containerColor = Navy, bottomBar = {
+        NavigationBar(containerColor = Card) {
+            Page.entries.forEach { destination -> NavigationBarItem(selected = page == destination, onClick = { pageKey = destination.name }, icon = { Icon(destination.icon, destination.title) }, label = { Text(destination.title, maxLines = 1) }) }
+        }
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Header(page.title, vm::refresh)
+            state.errorMessage?.let { ErrorBanner(it, vm::refresh) }
+            Box(Modifier.weight(1f)) {
+                when (page) {
+                    Page.HOME -> Home(state) { pageKey = Page.BATTERY.name }
+                    Page.BATTERY -> Battery(state)
+                    Page.DRAIN -> Drain(state)
+                    Page.OPTIMIZE -> Optimize(context)
+                    Page.DEVICE -> Device(state)
+                    Page.SETTINGS -> AppSettings(context)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun Header(title: String, refresh: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column { Text("BATTERY DOCTOR", color = Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold); Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+        IconButton(onClick = refresh) { Icon(Icons.Default.Refresh, "Refresh battery and device data") }
+    }
+}
+
+@Composable private fun ErrorBanner(message: String, retry: () -> Unit) {
+    Card(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2225)), shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Warning, null, tint = Color(0xFFFFB4AB)); Spacer(Modifier.width(8.dp)); Text(message, Modifier.weight(1f), color = Color(0xFFFFDAD6), style = MaterialTheme.typography.bodySmall); TextButton(onClick = retry) { Text("Retry") } }
+    }
+}
+
+@Composable private fun Scroll(content: @Composable ColumnScope.() -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { item { Column(verticalArrangement = Arrangement.spacedBy(14.dp), content = content) } }
+}
+
+@Composable private fun Home(state: DiagnosticState, onBattery: () -> Unit) {
+    Scroll {
+        BatteryHero(state.battery); HealthCard(state.battery, onBattery)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Metric("Temperature", state.battery.temperatureC?.let { "%.1f°C".format(it) } ?: "Unavailable", Icons.Default.Thermostat, Modifier.weight(1f)); Metric("Voltage", state.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", Icons.Default.Bolt, Modifier.weight(1f)) }
+        Section("Live reading") { InfoRow("Level", "${state.battery.level}%", "Updates from Android battery broadcasts"); InfoRow("Charging", state.battery.status, state.battery.source); InfoRow("Current", state.battery.currentMa?.let { "$it mA" } ?: "Unavailable", "Only shown when the device exposes it") }
+        Section("Today") { Text("Battery level history", color = Muted); MiniChart(state.history); Text(if (state.history.size > 1) "${state.history.last()}% current • ${state.history.first()}% oldest sample" else "Collecting samples as battery updates arrive", color = Muted, style = MaterialTheme.typography.bodySmall) }
+        OutlinedButton(onClick = onBattery, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Open Battery details") }
+    }
+}
+
+@Composable private fun Battery(state: DiagnosticState) {
+    Scroll {
+        BatteryHero(state.battery); HealthCard(state.battery)
+        Section("Battery readings") {
+            InfoRow("Temperature", state.battery.temperatureC?.let { "%.1f°C".format(it) } ?: "Unavailable", "BatteryManager.EXTRA_TEMPERATURE")
+            InfoRow("Voltage", state.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", "BatteryManager.EXTRA_VOLTAGE")
+            InfoRow("Charging current", state.battery.currentMa?.let { "$it mA" } ?: "Unavailable", "Reported by the device when supported")
+            InfoRow("Power source", state.battery.source, state.battery.status); InfoRow("Technology", state.battery.technology, "Reported by Android")
+            InfoRow("Charge counter", state.battery.chargeCounterMah?.let { "$it mAh" } ?: "Unavailable", "This is not a design-capacity reading")
+        }
+        Notice("Recovery guidance", "Calibration may improve percentage reporting, but no app can chemically restore capacity lost by lithium-ion aging.")
+    }
+}
+
+@Composable private fun BatteryHero(battery: BatterySnapshot) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(24.dp)) {
+        Row(Modifier.padding(22.dp), verticalAlignment = Alignment.CenterVertically) { ProgressRing(battery.level); Spacer(Modifier.width(20.dp)); Column { Text("Battery level", color = Muted); Text("${battery.level}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(battery.status, color = Mint); Text(battery.source, color = Muted, style = MaterialTheme.typography.bodySmall) } }
+    }
+}
+
+@Composable private fun HealthCard(battery: BatterySnapshot, onClick: (() -> Unit)? = null) {
+    val modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF182B29)), shape = RoundedCornerShape(20.dp)) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.HealthAndSafety, null, tint = Mint, modifier = Modifier.size(30.dp)); Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) { Text("Battery health", fontWeight = FontWeight.Bold); Text(battery.healthPercent?.let { "$it% (estimated)" } ?: battery.healthLabel, color = if (battery.healthPercent == null) Muted else Mint); Text("Requires reliable design and full-charge capacity readings", color = Muted, style = MaterialTheme.typography.bodySmall) }
+            if (onClick != null) Icon(Icons.Default.ChevronRight, "Open battery details", tint = Muted)
+        }
+    }
+}
+
+@Composable private fun ProgressRing(level: Int) {
+    val progress by animateFloatAsState(level / 100f, label = "battery")
+    Box(Modifier.size(116.dp), Alignment.Center) { Canvas(Modifier.fillMaxSize()) { drawArc(Color(0xFF252B3A), -90f, 360f, false, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round)); drawArc(Mint, -90f, 360f * progress, false, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round)) }; Text("$level%", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
+}
+
+@Composable private fun Drain(state: DiagnosticState) {
+    Scroll { Section("Drain analyzer") { Text("Local battery samples", color = Muted); MiniChart(state.history); InfoRow("Average drain", "Collecting data", "At least two time-separated samples are needed"); InfoRow("Screen-on drain", "Unavailable", "Android restricts this attribution without privileged access"); InfoRow("High-drain apps", "Unavailable", "System battery statistics are protected on many devices") }; Notice("Privacy", "Samples stay on this device. Battery Doctor does not need app usage, contacts, or location data.") }
+}
+
+private enum class OptimizationAction { BATTERY_SAVER, DISPLAY, BATTERY_USAGE, TEMPERATURE, CHARGING_HABIT }
+
+@Composable private fun Optimize(context: Context) {
+    var dialogAction by remember { mutableStateOf<OptimizationAction?>(null) }
+    Scroll {
+        Text("Recommendations", color = Muted)
+        Recommendation("Battery Saver", "Open Android's Battery Saver settings and choose when to enable it.", Icons.Default.BatterySaver) { if (!openSettings(context, Settings.ACTION_BATTERY_SAVER_SETTINGS)) dialogAction = OptimizationAction.BATTERY_SAVER }
+        Recommendation("Screen brightness", "Open display settings to review adaptive brightness and screen timeout.", Icons.Default.Brightness6) { if (!openSettings(context, Settings.ACTION_DISPLAY_SETTINGS)) dialogAction = OptimizationAction.DISPLAY }
+        Recommendation("Background activity", "Review battery usage and restrict heavy apps through Android's own controls.", Icons.Default.Apps) { if (!openSettings(context, Settings.ACTION_BATTERY_USAGE_SETTINGS, Settings.ACTION_BATTERY_SAVER_SETTINGS)) dialogAction = OptimizationAction.BATTERY_USAGE }
+        Recommendation("Charging temperature", "Learn practical steps to keep a charging phone cool.", Icons.Default.Thermostat) { dialogAction = OptimizationAction.TEMPERATURE }
+        Recommendation("80% charging habit", "Learn why spending less time at a full charge may reduce stress on the battery.", Icons.Default.Favorite) { dialogAction = OptimizationAction.CHARGING_HABIT }
+    }
+    dialogAction?.let { action ->
+        val title = when (action) { OptimizationAction.BATTERY_SAVER -> "Battery Saver settings unavailable"; OptimizationAction.DISPLAY -> "Display settings unavailable"; OptimizationAction.BATTERY_USAGE -> "Battery usage settings unavailable"; OptimizationAction.TEMPERATURE -> "Protect charging temperature"; OptimizationAction.CHARGING_HABIT -> "About an 80% habit" }
+        val body = when (action) { OptimizationAction.BATTERY_SAVER -> "Open Android Settings and search for Battery Saver. Battery Doctor cannot silently change this protected setting."; OptimizationAction.DISPLAY -> "Open Android Settings and search for Display to adjust brightness and timeout."; OptimizationAction.BATTERY_USAGE -> "Open Android Settings and search for Battery to review background activity."; OptimizationAction.TEMPERATURE -> "Remove heat sources, avoid direct sun, keep vents clear, and do not charge under bedding. If the phone becomes unusually hot, unplug it and let it cool."; OptimizationAction.CHARGING_HABIT -> "An 80% target can reduce time spent at high voltage on some devices. Battery Doctor cannot enforce a charging limit unless the device provides its own control." }
+        AlertDialog(onDismissRequest = { dialogAction = null }, title = { Text(title) }, text = { Text(body) }, confirmButton = { TextButton(onClick = { dialogAction = null }) { Text("Done") } })
+    }
+}
+
+private fun openSettings(context: Context, vararg actions: String): Boolean {
+    for (action in actions) { val intent = Intent(action); if (intent.resolveActivity(context.packageManager) != null) { context.startActivity(intent); return true } }
+    return false
+}
+
+@Composable private fun Device(state: DiagnosticState) {
+    val device = state.device
+    Scroll { Section("Device") { InfoRow("Brand / model", "${device.brand} ${device.model}", device.manufacturer); InfoRow("Android", device.android, "SDK ${device.sdk}"); InfoRow("CPU", device.cpu, "Public architecture information"); InfoRow("RAM", "${device.ramAvailable} free", "${device.ramTotal} total"); InfoRow("Storage", "${device.storageFree} free", "${device.storageUsed} used / ${device.storageTotal} total"); InfoRow("Display", device.resolution, device.refreshRate); InfoRow("Uptime", device.uptime, "Since last reboot"); InfoRow("Network", device.network, "Active network status") } }
+}
+
+@Composable private fun AppSettings(context: Context) {
+    Scroll { Section("Settings") { ActionRow("Notification permission", "Open app notification settings", Icons.Default.Notifications) { val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName); if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent) else Toast.makeText(context, "Notification settings are unavailable", Toast.LENGTH_SHORT).show() }; InfoRow("Sampling", "On battery broadcasts", "No polling loop; Android reports changes"); InfoRow("Data", "On-device only", "Battery history is stored locally in Room") }; Notice("About unavailable data", "Design capacity, cycle count, per-app drain, and charge-limit control depend on OEM hardware or privileged APIs and may not be available to regular apps.") }
+}
 
 @Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Card(colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content) } } }
-@Composable private fun Metric(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) { Card(modifier, colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(16.dp)) { Icon(icon, null, tint = Mint); Spacer(Modifier.height(10.dp)); Text(title, color = Muted, style = MaterialTheme.typography.labelMedium); Text(value, fontWeight = FontWeight.Bold) } } }
-@Composable private fun InfoRow(label: String, value: String, detail: String) { Column { Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(label, color = Muted); Text(value, fontWeight = FontWeight.SemiBold) }; Text(detail, color = Muted, style = MaterialTheme.typography.bodySmall) } }
+@Composable private fun Metric(title: String, value: String, icon: ImageVector, modifier: Modifier) { Card(modifier, colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(16.dp)) { Icon(icon, null, tint = Mint); Spacer(Modifier.height(10.dp)); Text(title, color = Muted, style = MaterialTheme.typography.labelMedium); Text(value, fontWeight = FontWeight.Bold) } } }
+@Composable private fun Recommendation(title: String, body: String, icon: ImageVector, onClick: () -> Unit) { Card(onClick = onClick, colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(18.dp)) { Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF203632)), Alignment.Center) { Icon(icon, null, tint = Mint) }; Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.Bold); Text(body, color = Muted, style = MaterialTheme.typography.bodySmall) }; Icon(Icons.Default.ChevronRight, "Open $title", tint = Muted) } } }
+@Composable private fun ActionRow(title: String, detail: String, icon: ImageVector, onClick: () -> Unit) { Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = Mint); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(detail, color = Muted, style = MaterialTheme.typography.bodySmall) }; Icon(Icons.Default.ChevronRight, "Open $title", tint = Muted) } }
+@Composable private fun InfoRow(label: String, value: String, detail: String) { Column { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = Muted); Text(value, fontWeight = FontWeight.SemiBold) }; Text(detail, color = Muted, style = MaterialTheme.typography.bodySmall) } }
 @Composable private fun Notice(title: String, body: String) { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182B29)), shape = RoundedCornerShape(18.dp)) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) { Icon(Icons.Default.Info, null, tint = Mint); Spacer(Modifier.width(12.dp)); Column { Text(title, fontWeight = FontWeight.Bold); Text(body, color = Muted, style = MaterialTheme.typography.bodySmall) } } } }
-@Composable private fun Recommendation(title: String, body: String, icon: androidx.compose.ui.graphics.vector.ImageVector) { Card(colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(18.dp)) { Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF203632)), Alignment.Center) { Icon(icon, null, tint = Mint) }; Spacer(Modifier.width(14.dp)); Column { Text(title, fontWeight = FontWeight.Bold); Text(body, color = Muted, style = MaterialTheme.typography.bodySmall) } } } }
-@Composable private fun MiniChart(values: List<Int>) { Canvas(Modifier.fillMaxWidth().height(100.dp)) { if (values.size > 1) { val min = values.min().toFloat(); val max = values.max().toFloat().coerceAtLeast(min + 1); val path = Path(); values.forEachIndexed { i, value -> val x = i * size.width / (values.size - 1); val y = size.height - ((value - min) / (max - min) * size.height); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, Mint, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } else drawLine(Muted, Offset(0f, 50f), Offset(size.width, 50f), 2.dp.toPx()) } }
+@Composable private fun MiniChart(values: List<Int>) { Canvas(Modifier.fillMaxWidth().height(100.dp)) { if (values.size > 1) { val min = values.min().toFloat(); val max = values.max().toFloat().coerceAtLeast(min + 1); val path = Path(); values.forEachIndexed { index, value -> val x = index * size.width / (values.size - 1); val y = size.height - ((value - min) / (max - min) * size.height); if (index == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, Mint, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } else drawLine(Muted, Offset(0f, 50f), Offset(size.width, 50f), 2.dp.toPx()) } }
