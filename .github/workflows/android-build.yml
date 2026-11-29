@@ -37,12 +37,44 @@ jobs:
         run: ./gradlew --version
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: ./gradlew --no-daemon --stacktrace clean assembleDebug
 
-      - name: Upload debug APK
+      - name: Verify Android 13 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+
+          test -s "$APK"
+          echo "APK size: $(stat -c '%s bytes' "$APK")"
+          sha256sum "$APK"
+
+          echo "Checking ZIP integrity"
+          unzip -t "$APK"
+
+          echo "Checking manifest SDK metadata"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/battery-doctor-badging.txt
+          grep -F "sdkVersion:'26'" /tmp/battery-doctor-badging.txt
+          grep -F "targetSdkVersion:'35'" /tmp/battery-doctor-badging.txt
+
+          echo "Checking APK signing"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+
+          echo "Checking CPU architecture compatibility"
+          ABI_LINES="$("$BUILD_TOOLS/aapt" dump badging "$APK" | grep -F "native-code:" || true)"
+          if [[ -n "$ABI_LINES" ]]; then
+            echo "$ABI_LINES"
+          else
+            echo "No native libraries packaged; APK is architecture-independent."
+          fi
+
+          echo "Standalone APK verified: $APK"
+
+      - name: Upload Android 13 fixed APK
         uses: actions/upload-artifact@v4
         with:
-          name: battery-doctor-debug-apk
+          name: battery-doctor-android13-fixed
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
