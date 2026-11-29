@@ -3,6 +3,7 @@ package com.batterydoctor.app
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -173,7 +174,7 @@ private enum class OptimizationAction { BATTERY_SAVER, DISPLAY, BATTERY_USAGE, T
         Text("Recommendations", color = Muted)
         Recommendation("Battery Saver", "Open Android's Battery Saver settings and choose when to enable it.", Icons.Default.BatterySaver) { if (!openSettings(context, Settings.ACTION_BATTERY_SAVER_SETTINGS)) dialogAction = OptimizationAction.BATTERY_SAVER }
         Recommendation("Screen brightness", "Open display settings to review adaptive brightness and screen timeout.", Icons.Default.Brightness6) { if (!openSettings(context, Settings.ACTION_DISPLAY_SETTINGS)) dialogAction = OptimizationAction.DISPLAY }
-        Recommendation("Background activity", "Review battery usage and restrict heavy apps through Android's own controls.", Icons.Default.Apps) { if (!openSettings(context, Settings.ACTION_BATTERY_SETTINGS, Settings.ACTION_BATTERY_SAVER_SETTINGS)) dialogAction = OptimizationAction.BATTERY_USAGE }
+        Recommendation("Background activity", "Open Android app controls to review background activity and battery use.", Icons.Default.Apps) { if (!openAppDetails(context)) dialogAction = OptimizationAction.BATTERY_USAGE }
         Recommendation("Charging temperature", "Learn practical steps to keep a charging phone cool.", Icons.Default.Thermostat) { dialogAction = OptimizationAction.TEMPERATURE }
         Recommendation("80% charging habit", "Learn why spending less time at a full charge may reduce stress on the battery.", Icons.Default.Favorite) { dialogAction = OptimizationAction.CHARGING_HABIT }
     }
@@ -187,6 +188,13 @@ private enum class OptimizationAction { BATTERY_SAVER, DISPLAY, BATTERY_USAGE, T
 private fun openSettings(context: Context, vararg actions: String): Boolean {
     for (action in actions) { val intent = Intent(action); if (intent.resolveActivity(context.packageManager) != null) { context.startActivity(intent); return true } }
     return false
+}
+
+private fun openAppDetails(context: Context): Boolean {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = Uri.parse("package:${context.packageName}") }
+    if (intent.resolveActivity(context.packageManager) == null) return false
+    context.startActivity(intent)
+    return true
 }
 
 @Composable private fun Device(state: DiagnosticState) {
