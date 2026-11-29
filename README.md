@@ -1,6 +1,6 @@
 # Battery Doctor
 
-Battery Doctor 1.2.0 is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
+Battery Doctor 1.3.0 is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
 
 ## What is implemented
 
@@ -27,7 +27,7 @@ The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## GitHub Actions build
 
-`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.2.0-debug` artifact for 30 days.
+`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, verifies that no app-level expiry logic exists, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.3.0-debug` artifact for 30 days. The artifact retention period is a GitHub Actions storage setting and is not an app trial or expiry.
 
 To publish this project:
 
@@ -48,9 +48,9 @@ The app requires no root access, bootloader unlock, account, cloud service, loca
 ## Release metadata
 
 - Application ID: `com.batterydoctor.app`
-- Version name: `1.2.0`
-- Version code: `2`
+- Version name: `1.3.0`
+- Version code: `3`
 - Minimum SDK: 26
 - Target SDK: 35
 
-The repository does not contain the signing key or certificate from any prior release. The GitHub Actions debug APK is installable for testing, but update compatibility with an unknown previously installed release cannot be claimed until the original signing certificate is provided and matches.
+There are no trial, subscription, activation, or time-based app locks. Battery history is retained locally without an app-level 30-day deletion policy, and core features work offline. The repository does not contain the signing key or certificate from any prior release. The GitHub Actions debug APK is installable for testing, but update compatibility with an unknown previously installed release cannot be claimed until the original signing certificate is provided and matches.
