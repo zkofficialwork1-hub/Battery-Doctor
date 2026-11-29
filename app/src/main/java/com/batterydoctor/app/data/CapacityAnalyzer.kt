@@ -1,107 +1,128 @@
 package com.batterydoctor.app.data
 
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
-import java.util.concurrent.TimeUnit
 
-/**
- * Estimates capacity only from charge-counter changes paired with a real level change.
- * A percentage alone is never converted into mAh.
- */
+/** Evidence-based capacity analysis. Battery percentage alone is never converted to mAh. */
 object CapacityAnalyzer {
+    private const val MAX_GAP_MINUTES = 6L * 60L
+
     private data class Candidate(
-        val timestamp: Long,
-        val startLevel: Int,
-        val endLevel: Int,
-        val durationMinutes: Long,
-        val energyMah: Double,
-        val fullCapacityMah: Double,
-        val averageTemperatureC: Double?,
-        val charging: Boolean
+        val timestamp: Long, val startLevel: Int, val endLevel: Int,
+        val durationMinutes: Long, val energyMah: Double, val fullCapacityMah: Double,
+        val averageTemperatureC: Double?, val charging: Boolean, val sessionIndex: Int
     )
 
     fun analyze(samples: List<BatterySample>, userDesignCapacityMah: Double? = null): CapacityAnalysis {
         val ordered = samples.sortedBy { it.timestamp }
-        val candidates = ordered.zipWithNext().mapNotNull { (a, b) -> candidate(a, b) }
-        val validCapacities = candidates.map { it.fullCapacityMah }.filter { it.isFinite() && it > 0.0 }
-        val filtered = robustFilter(validCapacities)
-        val usable = filtered.takeIf { it.isNotEmpty() }?.median()
-        val charging = candidates.filter { it.charging }
-        val discharging = candidates.filter { !it.charging }
+        val rawCandidates = buildCandidates(ordered)
+        val rawCapacities = rawCandidates.map { it.fullCapacityMah }
+        val acceptedCapacities = robustFilter(rawCapacities)
+        val accepted = rawCandidates.filter { it.fullCapacityMah in robustBounds(acceptedCapacities) }
+        val usable = acceptedCapacities.takeIf { it.isNotEmpty() }?.median()
+        val charging = accepted.filter { it.charging }
+        val discharging = accepted.filter { !it.charging }
         val highLevel = ordered.filter { it.chargeCounterMah != null && it.level >= 95 }
-        val fullCharge = highLevel.mapNotNull { sample ->
-            sample.chargeCounterMah?.let { it / (sample.level / 100.0) }
-        }.filter { it.isFinite() && it > 0.0 }.let { values ->
-            robustFilter(values).takeIf { it.isNotEmpty() }?.median()
+        val fullCharge = highLevel.mapNotNull { sample -> sample.chargeCounterMah?.let { it / (sample.level / 100.0) } }
+            .filter { it.isFinite() && it > 0.0 }.let { robustFilter(it).takeIf { values -> values.isNotEmpty() }?.median() }
+        val observationMinutes = if (ordered.size >= 2) TimeUnit.MILLISECONDS.toMinutes(
+            ordered.last().timestamp - ordered.first().timestamp).coerceAtLeast(0) else 0
+        val counterCoverage = ordered.count { sample -> sample.chargeCounterMah?.let { it.isFinite() && it > 0.0 } == true }
+            .toDouble() / ordered.size.coerceAtLeast(1)
+        val counterReliability = when {
+            counterCoverage >= 0.8 && accepted.isNotEmpty() -> "High"
+            counterCoverage >= 0.5 && accepted.isNotEmpty() -> "Medium"
+            counterCoverage > 0.0 -> "Low"
+            else -> "Unavailable"
         }
-        val design = userDesignCapacityMah
-        val health = if (design != null && design > 0.0 && fullCharge != null) {
+        val consistencyPercent = acceptedCapacities.takeIf { it.isNotEmpty() }?.let { values ->
+            val median = values.median()
+            if (median <= 0.0) null else values.maxOf { abs(it - median) } / median * 100.0
+        }
+        val chargingSessions = charging.map { it.sessionIndex }.distinct().size
+        val dischargingSessions = discharging.map { it.sessionIndex }.distinct().size
+        val confidence = confidenceFor(accepted.size, observationMinutes, chargingSessions,
+            dischargingSessions, counterReliability, consistencyPercent)
+        val design = userDesignCapacityMah?.takeIf { it.isFinite() && it > 0.0 }
+        val health = if (confidence != "Low" && design != null && fullCharge != null) {
             (fullCharge / design * 100.0).roundToInt().coerceIn(0, 100)
         } else null
-        val degradation = health?.let { (100 - it).coerceIn(0, 100) }
-        val latest = ordered.lastOrNull()?.chargeCounterMah
         val first = ordered.firstOrNull()?.timestamp
         val last = ordered.lastOrNull()?.timestamp
-        val count = filtered.size
-        val confidence = when {
-            count >= 8 -> "High"
-            count >= 3 -> "Medium"
-            count >= 1 -> "Low"
-            else -> "Low"
-        }
-        val trend = candidates.filter { it.fullCapacityMah in robustBounds(validCapacities) }
-            .map { CapacityPoint(it.timestamp, it.fullCapacityMah) }
         return CapacityAnalysis(
-            estimatedUsableCapacityMah = usable,
-            estimatedFullChargeCapacityMah = fullCharge,
+            estimatedUsableCapacityMah = usable, estimatedFullChargeCapacityMah = fullCharge,
             designCapacityMah = design,
             designCapacitySource = if (design != null) "User-provided estimate" else "Unavailable — Android does not expose a universal design capacity API",
-            healthPercent = health,
-            degradationPercent = degradation,
-            remainingCapacityMah = latest,
-            confidence = confidence,
-            validMeasurementCount = count,
+            healthPercent = health, degradationPercent = health?.let { (100 - it).coerceIn(0, 100) },
+            remainingCapacityMah = ordered.lastOrNull()?.chargeCounterMah, confidence = confidence,
+            confidenceMessage = messageFor(confidence),
+            confidenceRequirements = requirementsFor(confidence, accepted.size, observationMinutes, charging, discharging, counterReliability, consistencyPercent),
+            validMeasurementCount = accepted.size, observationMinutes = observationMinutes,
+            chargingSessionCount = chargingSessions, dischargingSessionCount = dischargingSessions,
+            counterReliability = counterReliability, consistencyPercent = consistencyPercent,
             collectionPeriod = if (first != null && last != null && last >= first) formatPeriod(last - first) else "Not enough valid measurements",
-            chargingSegments = charging.map { it.toSegment() },
-            dischargingSegments = discharging.map { it.toSegment() },
-            capacityTrend = trend,
-            userDesignCapacityMah = userDesignCapacityMah
+            chargingSegments = charging.map { it.toSegment() }, dischargingSegments = discharging.map { it.toSegment() },
+            capacityTrend = accepted.map { CapacityPoint(it.timestamp, it.fullCapacityMah) }, userDesignCapacityMah = userDesignCapacityMah
         )
     }
 
-    private fun candidate(a: BatterySample, b: BatterySample): Candidate? {
+    private fun buildCandidates(ordered: List<BatterySample>): List<Candidate> {
+        var session = 0
+        var previousState: Boolean? = null
+        var previousTimestamp: Long? = null
+        return ordered.zipWithNext().mapNotNull { (a, b) ->
+            val state = b.charging
+            if (previousState != null && state != previousState) session++
+            if (previousTimestamp != null && b.timestamp - previousTimestamp!! > TimeUnit.MINUTES.toMillis(MAX_GAP_MINUTES)) session++
+            previousState = state
+            previousTimestamp = b.timestamp
+            candidate(a, b, session)
+        }
+    }
+
+    private fun candidate(a: BatterySample, b: BatterySample, session: Int): Candidate? {
         val firstCounter = a.chargeCounterMah ?: return null
         val secondCounter = b.chargeCounterMah ?: return null
         val duration = TimeUnit.MILLISECONDS.toMinutes(b.timestamp - a.timestamp)
-        if (duration <= 0 || duration > 6 * 60) return null
+        if (duration <= 0 || duration > MAX_GAP_MINUTES) return null
         val levelDelta = b.level - a.level
         val counterDelta = secondCounter - firstCounter
-        val charging = b.charging
         if (abs(levelDelta) !in 1..25) return null
-        if (charging && (levelDelta <= 0 || counterDelta <= 0.0)) return null
-        if (!charging && (levelDelta >= 0 || counterDelta >= 0.0)) return null
+        if (b.charging && (levelDelta <= 0 || counterDelta <= 0.0)) return null
+        if (!b.charging && (levelDelta >= 0 || counterDelta >= 0.0)) return null
         val energy = abs(counterDelta)
         val fullCapacity = energy / (abs(levelDelta) / 100.0)
         if (!fullCapacity.isFinite() || fullCapacity <= 0.0) return null
         val temperatures = listOfNotNull(a.temperatureC?.toDouble(), b.temperatureC?.toDouble())
-        return Candidate(
-            timestamp = b.timestamp,
-            startLevel = a.level,
-            endLevel = b.level,
-            durationMinutes = duration,
-            energyMah = energy,
-            fullCapacityMah = fullCapacity,
-            averageTemperatureC = temperatures.takeIf { it.isNotEmpty() }?.average(),
-            charging = charging
-        )
+        return Candidate(b.timestamp, a.level, b.level, duration, energy, fullCapacity,
+            temperatures.takeIf { it.isNotEmpty() }?.average(), b.charging, session)
+    }
+
+    private fun confidenceFor(valid: Int, minutes: Long, charging: Int, discharging: Int,
+                              reliability: String, consistency: Double?): String = when {
+        valid >= 8 && minutes >= 24 * 60 && charging >= 3 && discharging >= 3 && reliability == "High" && (consistency ?: 100.0) <= 15.0 -> "High"
+        valid >= 4 && minutes >= 6 * 60 && charging >= 2 && discharging >= 2 && reliability in setOf("High", "Medium") && (consistency ?: 100.0) <= 25.0 -> "Medium"
+        else -> "Low"
+    }
+
+    private fun messageFor(confidence: String) = when (confidence) {
+        "High" -> "Multiple consistent measurements collected. Estimate confidence is high."
+        "Medium" -> "More valid battery measurements are available. Accuracy is improving."
+        else -> "Collecting battery measurements. Continue normal phone usage."
+    }
+
+    private fun requirementsFor(confidence: String, valid: Int, minutes: Long, charging: List<Candidate>,
+                                discharging: List<Candidate>, reliability: String, consistency: Double?) = when (confidence) {
+        "High" -> "High confidence requires at least 8 valid segments, 3 charging and 3 discharging sessions, 24 hours, reliable counters and consistency within 15%."
+        "Medium" -> "Medium confidence requires at least 4 valid segments, 2 charging and 2 discharging sessions, 6 hours, counter data and consistency within 25%. Current: $valid segments, ${minutes}m, ${charging.map { it.sessionIndex }.distinct().size} charging sessions, ${discharging.map { it.sessionIndex }.distinct().size} discharging sessions, $reliability counters, ${consistency?.let { "%.1f".format(it) } ?: "unknown"}% variation."
+        else -> "Need valid charge-counter changes across separate charging and discharging sessions. Percentage alone is not enough; incomplete, duplicate or sudden-jump readings are rejected."
     }
 
     private fun robustFilter(values: List<Double>): List<Double> {
         if (values.size < 3) return values
         val median = values.median()
-        val deviations = values.map { abs(it - median) }
-        val mad = deviations.median()
+        val mad = values.map { abs(it - median) }.median()
         val threshold = maxOf(median * 0.35, mad * 4.0, 1.0)
         return values.filter { abs(it - median) <= threshold }
     }
@@ -109,16 +130,19 @@ object CapacityAnalyzer {
     private fun robustBounds(values: List<Double>): ClosedFloatingPointRange<Double> {
         if (values.isEmpty()) return 0.0..Double.MAX_VALUE
         val median = values.median()
-        val deviations = values.map { abs(it - median) }
-        val threshold = maxOf(median * 0.35, deviations.median() * 4.0, 1.0)
+        val mad = values.map { abs(it - median) }.median()
+        val threshold = maxOf(median * 0.35, mad * 4.0, 1.0)
         return (median - threshold)..(median + threshold)
     }
 
-    private fun List<Double>.median(): Double = sorted()[size / 2].let { middle ->
-        if (size % 2 == 0) (middle + sorted()[size / 2 - 1]) / 2.0 else middle
+    private fun List<Double>.median(): Double {
+        val sorted = sorted()
+        val middle = sorted.size / 2
+        return if (sorted.size % 2 == 0) (sorted[middle] + sorted[middle - 1]) / 2.0 else sorted[middle]
     }
 
-    private fun Candidate.toSegment() = CapacitySegment(startLevel, endLevel, durationMinutes, energyMah, energyMah * 60.0 / durationMinutes, averageTemperatureC, charging)
+    private fun Candidate.toSegment() = CapacitySegment(startLevel, endLevel, durationMinutes, energyMah,
+        energyMah * 60.0 / durationMinutes, averageTemperatureC, charging)
 
     private fun formatPeriod(millis: Long): String {
         val hours = TimeUnit.MILLISECONDS.toHours(millis)

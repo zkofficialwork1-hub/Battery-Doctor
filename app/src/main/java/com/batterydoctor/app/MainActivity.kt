@@ -102,7 +102,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
                     Page.DRAIN -> Drain(state, context)
                     Page.OPTIMIZE -> Optimize(context)
                     Page.DEVICE -> Device(state)
-                    Page.SETTINGS -> AppSettings(context)
+                    Page.SETTINGS -> AppSettings(context, state.history.isNotEmpty(), vm::clearHistory)
                 }
             }
         }
@@ -227,7 +227,16 @@ private enum class Page(val title: String, val icon: ImageVector) {
         InfoRow("Full-charge estimate", capacity.estimatedFullChargeCapacityMah?.let(::formatMah) ?: "Unavailable", "Extrapolated only from charge-counter readings near 95–100%; not a manufacturer value")
         InfoRow("Design capacity", capacity.designCapacityMah?.let(::formatMah) ?: "Unavailable", capacity.designCapacitySource)
         InfoRow("Remaining usable charge", capacity.remainingCapacityMah?.let(::formatMah) ?: "Unavailable", "Current BatteryManager charge counter")
-        InfoRow("Confidence", capacity.confidence, "${capacity.validMeasurementCount} valid measurement segment(s); collected ${capacity.collectionPeriod}")
+        Text("Measurement confidence", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Mint, trackColor = Color(0xFF303633))
+        Text("Evidence collection has no arbitrary percentage; confidence changes only when valid measurements support it.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        InfoRow("Valid segments", capacity.validMeasurementCount.toString(), "Rejected duplicates, incomplete readings and sudden jumps are not counted")
+        InfoRow("Observation time", formatObservation(capacity.observationMinutes), "Total local observation period")
+        InfoRow("Charging sessions", capacity.chargingSessionCount.toString(), "Separate valid charging periods")
+        InfoRow("Discharging sessions", capacity.dischargingSessionCount.toString(), "Separate valid discharging periods")
+        InfoRow("Confidence", capacity.confidence, "Charge-counter reliability: ${capacity.counterReliability}")
+        Text(capacity.confidenceMessage, color = Mint, style = MaterialTheme.typography.bodySmall)
+        Text(capacity.confidenceRequirements, color = Muted, style = MaterialTheme.typography.bodySmall)
         capacity.healthPercent?.let { InfoRow("Degradation", "${capacity.degradationPercent}% estimated", "Relative to the user-provided design capacity") }
         if (capacity.capacityTrend.size > 1) {
             Text("Capacity trend", color = Muted)
@@ -310,7 +319,8 @@ private fun openAppDetails(context: Context): Boolean {
     Scroll { Section("Device") { InfoRow("Brand / model", "${device.brand} ${device.model}", device.manufacturer); InfoRow("Android", device.android, "SDK ${device.sdk}"); InfoRow("CPU", device.cpu, "Public architecture information"); InfoRow("RAM", "${device.ramAvailable} free", "${device.ramTotal} total"); InfoRow("Storage", "${device.storageFree} free", "${device.storageUsed} used / ${device.storageTotal} total"); InfoRow("Display", device.resolution, device.refreshRate); InfoRow("Uptime", device.uptime, "Since last reboot"); InfoRow("Network", device.network, "Active network status") } }
 }
 
-@Composable private fun AppSettings(context: Context) {
+@Composable private fun AppSettings(context: Context, hasHistory: Boolean, clearHistory: () -> Unit) {
+    var confirmClear by remember { mutableStateOf(false) }
     Scroll {
         Section("Settings") {
             ActionRow("Usage Access", "Open Android's optional usage access screen", Icons.Default.BarChart) { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
@@ -318,9 +328,18 @@ private fun openAppDetails(context: Context): Boolean {
             InfoRow("Data", "On-device only", "Battery history is stored locally in Room")
             InfoRow("Brand", "Battery Doctor", "Designed by Zkofficial")
             InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "Installed application version")
+            if (hasHistory) ActionRow("Clear measurement history", "Delete locally stored battery samples", Icons.Default.Delete) { confirmClear = true }
+            else InfoRow("Measurement history", "No samples stored", "Battery measurements remain on this device until you clear them")
         }
         Notice("About unavailable data", "Design capacity, cycle count, per-app battery attribution, and charge-limit control depend on OEM hardware or privileged APIs. Battery Doctor never fabricates these values.")
     }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear measurement history?") },
+        text = { Text("This deletes Battery Doctor's local samples and cannot be undone. It does not change Android battery data or other app data.") },
+        confirmButton = { TextButton(onClick = { clearHistory(); confirmClear = false }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
+    )
 }
 
 @Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Card(colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content) } } }
@@ -332,3 +351,8 @@ private fun openAppDetails(context: Context): Boolean {
 @Composable private fun MiniChart(values: List<Int>) { Canvas(Modifier.fillMaxWidth().height(100.dp)) { if (values.size > 1) { val min = values.min().toFloat(); val max = values.max().toFloat().coerceAtLeast(min + 1); val path = Path(); values.forEachIndexed { index, value -> val x = index * size.width / (values.size - 1); val y = size.height - ((value - min) / (max - min) * size.height); if (index == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, Mint, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } else drawLine(Muted, Offset(0f, 50f), Offset(size.width, 50f), 2.dp.toPx()) } }
 @Composable private fun CapacityChart(values: List<Double>) { Canvas(Modifier.fillMaxWidth().height(100.dp)) { if (values.size > 1) { val min = values.minOrNull() ?: 0.0; val max = values.maxOrNull()?.coerceAtLeast(min + 1.0) ?: 1.0; val path = Path(); values.forEachIndexed { index, value -> val x = index * size.width / (values.size - 1); val y = size.height - (((value - min) / (max - min)).toFloat() * size.height); if (index == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, Mint, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } else drawLine(Muted, Offset(0f, 50f), Offset(size.width, 50f), 2.dp.toPx()) } }
 private fun formatMah(value: Double): String = "${value.roundToInt()} mAh"
+private fun formatObservation(minutes: Long): String = when {
+    minutes <= 0 -> "Not enough data"
+    minutes < 60 -> "$minutes min"
+    else -> "${minutes / 60}h ${minutes % 60}m"
+}

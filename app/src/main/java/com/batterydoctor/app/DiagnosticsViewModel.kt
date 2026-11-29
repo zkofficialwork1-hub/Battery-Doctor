@@ -39,6 +39,13 @@ class DiagnosticsViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(capacity = CapacityAnalyzer.analyze(it.history, value)) }
     }
 
+    fun clearHistory() {
+        viewModelScope.launch {
+            repo.clearHistory()
+            _state.update { it.copy(history = emptyList(), screenOnMinutes = 0, screenOnDrainPerHour = null, capacity = CapacityAnalyzer.analyze(emptyList(), repo.userDesignCapacityMah())) }
+        }
+    }
+
     fun refresh() {
         viewModelScope.launch {
             runCatching { Triple(repo.read(), repo.device(), repo.mostUsedApps()) }

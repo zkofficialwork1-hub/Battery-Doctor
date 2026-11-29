@@ -20,6 +20,7 @@ data class BatterySample(
 @Dao interface BatterySampleDao {
     @Query("SELECT * FROM battery_samples ORDER BY timestamp DESC LIMIT 1000") fun recent(): Flow<List<BatterySample>>
     @Insert suspend fun insert(sample: BatterySample)
+    @Query("DELETE FROM battery_samples") suspend fun clear()
 }
 
 @Database(entities = [BatterySample::class], version = 3, exportSchema = false)

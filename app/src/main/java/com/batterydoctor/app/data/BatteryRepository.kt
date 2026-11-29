@@ -120,6 +120,8 @@ class BatteryRepository(context: Context) {
         )
     )
 
+    suspend fun clearHistory() = db.samples().clear()
+
     fun userDesignCapacityMah(): Double? = preferences.getString(KEY_DESIGN_CAPACITY, null)?.toDoubleOrNull()?.takeIf { it > 0.0 }
 
     fun saveUserDesignCapacityMah(value: Double?) {
