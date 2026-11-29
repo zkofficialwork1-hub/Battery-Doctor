@@ -1,6 +1,5 @@
 package com.batterydoctor.app
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,8 +8,12 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -34,6 +38,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -44,10 +49,9 @@ import com.batterydoctor.app.data.BatterySnapshot
 import com.batterydoctor.app.data.DiagnosticState
 
 class MainActivity : ComponentActivity() {
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent { BatteryDoctorTheme { App() } }
     }
 }
@@ -77,6 +81,10 @@ private enum class Page(val title: String, val icon: ImageVector) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    if (state.isLoading) {
+        BrandInitialization()
+        return
+    }
     Scaffold(containerColor = Navy, bottomBar = {
         NavigationBar(containerColor = Card) {
             Page.entries.forEach { destination -> NavigationBarItem(selected = page == destination, onClick = { pageKey = destination.name }, icon = { Icon(destination.icon, destination.title) }, label = { Text(destination.title, maxLines = 1) }) }
@@ -95,6 +103,37 @@ private enum class Page(val title: String, val icon: ImageVector) {
                     Page.SETTINGS -> AppSettings(context)
                 }
             }
+        }
+    }
+}
+
+@Composable private fun BrandInitialization() {
+    val transition = rememberInfiniteTransition(label = "brand-energy")
+    val glow by transition.animateFloat(
+        initialValue = 0.78f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100)),
+        label = "brand-glow"
+    )
+    Box(Modifier.fillMaxSize().background(Navy), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.weight(1f))
+            Icon(
+                painter = painterResource(com.batterydoctor.app.R.drawable.ic_battery_doctor_foreground),
+                contentDescription = null,
+                tint = Color.Unspecified,
+                modifier = Modifier.size(132.dp).alpha(glow)
+            )
+            Spacer(Modifier.height(22.dp))
+            Text("BATTERY DOCTOR", color = Mint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Battery health, made clearer", color = Color.White, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.weight(1f))
+            Text("Designed by Zkofficial", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(18.dp))
         }
     }
 }
@@ -228,6 +267,7 @@ private fun openAppDetails(context: Context): Boolean {
             ActionRow("Usage Access", "Open Android's optional usage access screen", Icons.Default.BarChart) { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             InfoRow("Sampling", "On battery and screen broadcasts", "No polling loop; Android reports changes")
             InfoRow("Data", "On-device only", "Battery history is stored locally in Room")
+            InfoRow("Brand", "Battery Doctor", "Designed by Zkofficial")
             InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "Installed application version")
         }
         Notice("About unavailable data", "Design capacity, cycle count, per-app battery attribution, and charge-limit control depend on OEM hardware or privileged APIs. Battery Doctor never fabricates these values.")

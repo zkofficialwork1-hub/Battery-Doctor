@@ -62,6 +62,10 @@ jobs:
 
           echo "Checking ZIP integrity"
           unzip -t "$APK"
+          echo "Checking launcher icon resources"
+          unzip -l "$APK" | grep -F "res/mipmap-anydpi-v26/ic_launcher.xml"
+          unzip -l "$APK" | grep -F "res/mipmap-anydpi-v26/ic_launcher_round.xml"
+          unzip -l "$APK" | grep -F "res/drawable/ic_battery_doctor_monochrome.xml"
 
           echo "Checking manifest SDK metadata"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/battery-doctor-badging.txt

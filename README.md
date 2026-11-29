@@ -2,6 +2,8 @@
 
 Battery Doctor 1.3.0 is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
 
+The premium visual identity uses a deep-black, charcoal, emerald and white palette, with an adaptive Android launcher icon, Android 13 monochrome icon, and AndroidX SplashScreen branding. Brand credit: **Designed by Zkofficial**.
+
 ## What is implemented
 
 - Live battery level, status, power source, temperature, voltage, current, technology and charge counter where exposed by `BatteryManager`.

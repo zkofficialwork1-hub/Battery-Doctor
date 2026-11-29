@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="@color/brand_emerald" android:pathData="M31,29A7,7 0,0 1,38 22H70A7,7 0,0 1,77 29V79A7,7 0,0 1,70 86H38A7,7 0,0 1,31 79V29Z" />
+    <path android:fillColor="@color/brand_charcoal" android:pathData="M38,30H70V76H38Z" />
+    <path android:fillColor="@color/brand_emerald_bright" android:pathData="M58,34L43,58H53L49,75L66,51H56L58,34Z" />
+    <path android:fillColor="@color/brand_emerald" android:pathData="M44,16H64V24H44Z" />
+</vector>
