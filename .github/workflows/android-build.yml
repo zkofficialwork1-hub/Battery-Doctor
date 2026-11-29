@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if rg -ni "trial|subscription|activation|license|expiry|expiration|30[ -]?day|30 days" app/src/main app/build.gradle.kts; then
+          if grep -RniE "trial|subscription|activation|license|expiry|expiration|30[ -]?day|30 days" app/src/main app/build.gradle.kts; then
             echo "App-level expiry or licensing reference found"
             exit 1
           fi
