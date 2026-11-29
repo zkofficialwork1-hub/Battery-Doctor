@@ -1,6 +1,6 @@
 # Battery Doctor
 
-Battery Doctor is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
+Battery Doctor 1.2.0 is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
 
 ## What is implemented
 
@@ -9,7 +9,9 @@ Battery Doctor is a native Kotlin/Jetpack Compose battery diagnostics app target
 - Room-backed battery samples and an on-device history chart.
 - Health, drain analysis, optimization guidance, recovery-safe messaging and settings screens.
 - AMOLED dark Material 3 UI with responsive cards and an animated battery ring.
-- Notification permission request for future charging alerts; the app does not silently change system settings.
+- Safe optimization guidance opens Android Settings only when the user taps an action; protected settings are never changed silently.
+- Reactive battery and screen-state monitoring using Android broadcasts, with local Room migration for existing history.
+- Usage Access is optional and powers a clearly labeled foreground-time estimate; it is never transmitted.
 
 ## Build
 
@@ -25,7 +27,7 @@ The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## GitHub Actions build
 
-`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs `./gradlew assembleDebug`, and publishes `app-debug.apk` as the `battery-doctor-debug-apk` artifact.
+`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.2.0-debug` artifact for 30 days.
 
 To publish this project:
 
@@ -39,6 +41,16 @@ Extract the downloaded ZIP, enable **Install unknown apps** for the browser or f
 
 ## Accuracy and platform limits
 
-Battery health percentage, design capacity, cycle count, per-app battery attribution and charging-limit control are not universal public Android APIs. Battery Doctor never fabricates these values: it shows `Unavailable` or a qualified explanation when the hardware/OEM does not expose them. Charge-counter values are raw `BatteryManager` readings and are not presented as design capacity. Software calibration can improve percentage reporting but cannot restore chemically degraded lithium-ion capacity.
+Battery health percentage, design capacity, cycle count, per-app battery attribution and charging-limit control are not universal public Android APIs. On Android 13, the public `BatteryManager` API provides live readings and `EXTRA_HEALTH` condition; it does not provide a universal design-capacity/full-charge-capacity pair. Battery Doctor never fabricates these values: it shows `Battery health percentage unavailable on this device.` when the pair is unavailable. Charge-counter values are raw readings and are not presented as design capacity. Software calibration can improve percentage reporting but cannot restore chemically degraded lithium-ion capacity.
 
-The app requires no root access, bootloader unlock, account, cloud service, location, Bluetooth, storage, or usage-access permission. Battery history is stored locally in Room.
+The app requires no root access, bootloader unlock, account, cloud service, location, Bluetooth, storage, or network permission. Usage Access is optional and only used after the user enables it in Android Settings. Battery history is stored locally in Room. The manifest disables Android backup because the database contains device diagnostics and no backup/restore flow has been implemented.
+
+## Release metadata
+
+- Application ID: `com.batterydoctor.app`
+- Version name: `1.2.0`
+- Version code: `2`
+- Minimum SDK: 26
+- Target SDK: 35
+
+The repository does not contain the signing key or certificate from any prior release. The GitHub Actions debug APK is installable for testing, but update compatibility with an unknown previously installed release cannot be claimed until the original signing certificate is provided and matches.

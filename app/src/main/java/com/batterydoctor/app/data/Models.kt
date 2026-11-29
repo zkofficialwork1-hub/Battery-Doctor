@@ -4,8 +4,10 @@ data class BatterySnapshot(
     val level: Int = 0, val temperatureC: Float? = null, val voltageV: Float? = null,
     val currentMa: Int? = null, val chargeCounterMah: Int? = null, val status: String = "Unknown",
     val source: String = "Unknown", val technology: String = "Unavailable",
+    val deviceHealth: String = "Unavailable",
     val healthPercent: Int? = null,
-    val healthLabel: String = "Health estimate unavailable on this device"
+    val healthLabel: String = "Battery health percentage unavailable on this device.",
+    val screenOn: Boolean = false
 )
 data class DeviceSnapshot(
     val brand: String = "—", val manufacturer: String = "—", val model: String = "—",
@@ -17,8 +19,14 @@ data class DeviceSnapshot(
 data class DiagnosticState(
     val battery: BatterySnapshot = BatterySnapshot(),
     val device: DeviceSnapshot = DeviceSnapshot(),
-    val history: List<Int> = emptyList(),
+    val history: List<BatterySample> = emptyList(),
+    val screenOnMinutes: Long = 0,
+    val screenOnDrainPerHour: Double? = null,
+    val usageAccessGranted: Boolean = false,
+    val mostUsedApps: List<UsageApp> = emptyList(),
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val lastUpdated: Long? = null
 )
+
+data class UsageApp(val packageName: String, val label: String, val foregroundMinutes: Long)

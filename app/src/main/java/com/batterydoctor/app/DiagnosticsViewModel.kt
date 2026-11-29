@@ -22,15 +22,22 @@ class DiagnosticsViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
         viewModelScope.launch {
-            repo.samples.collect { list -> _state.update { it.copy(history = list.reversed().map(BatterySample::level)) } }
+            repo.samples.collect { list ->
+                val ordered = list.reversed()
+                val screenOnPairs = ordered.zipWithNext().filter { (a, b) -> a.screenOn && b.timestamp > a.timestamp && b.timestamp - a.timestamp <= 30 * 60 * 1000L }
+                val minutes = screenOnPairs.sumOf { (a, b) -> (b.timestamp - a.timestamp) / 60_000L }
+                val drop = screenOnPairs.sumOf { (a, b) -> (a.level - b.level).coerceAtLeast(0) }
+                val rate = if (minutes >= 10 && drop > 0) drop * 60.0 / minutes else null
+                _state.update { it.copy(history = ordered, screenOnMinutes = minutes, screenOnDrainPerHour = rate) }
+            }
         }
     }
 
     fun refresh() {
         viewModelScope.launch {
-            runCatching { repo.read() to repo.device() }
-                .onSuccess { (battery, device) ->
-                    _state.update { it.copy(battery = battery, device = device, isLoading = false, errorMessage = null, lastUpdated = System.currentTimeMillis()) }
+            runCatching { Triple(repo.read(), repo.device(), repo.mostUsedApps()) }
+                .onSuccess { (battery, device, apps) ->
+                    _state.update { it.copy(battery = battery, device = device, usageAccessGranted = repo.hasUsageAccess(), mostUsedApps = apps, isLoading = false, errorMessage = null, lastUpdated = System.currentTimeMillis()) }
                 }
                 .onFailure { error -> _state.update { it.copy(isLoading = false, errorMessage = error.message ?: "Unable to read device data") } }
         }

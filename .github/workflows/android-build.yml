@@ -36,8 +36,8 @@ jobs:
       - name: Validate Gradle wrapper
         run: ./gradlew --version
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace clean assembleDebug
+      - name: Test, lint, and build APKs
+        run: ./gradlew --no-daemon --stacktrace clean testDebugUnitTest lintDebug assembleDebug assembleRelease
 
       - name: Verify Android 13 APK
         shell: bash
@@ -57,6 +57,13 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/battery-doctor-badging.txt
           grep -F "sdkVersion:'26'" /tmp/battery-doctor-badging.txt
           grep -F "targetSdkVersion:'35'" /tmp/battery-doctor-badging.txt
+          grep -F "versionName='1.2.0'" /tmp/battery-doctor-badging.txt
+          grep -F "versionCode='2'" /tmp/battery-doctor-badging.txt
+          grep -F "uses-permission: name='android.permission.PACKAGE_USAGE_STATS'" /tmp/battery-doctor-badging.txt
+          if grep -Eq "android.permission.(INTERNET|POST_NOTIFICATIONS|FOREGROUND_SERVICE)" /tmp/battery-doctor-badging.txt; then
+            echo "Unexpected network/foreground/notification permission present"
+            exit 1
+          fi
 
           echo "Checking APK signing"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
@@ -69,12 +76,14 @@ jobs:
             echo "No native libraries packaged; APK is architecture-independent."
           fi
 
+          echo "Signing certificate"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
           echo "Standalone APK verified: $APK"
 
       - name: Upload Android 13 fixed APK
         uses: actions/upload-artifact@v4
         with:
-          name: battery-doctor-android13-fixed
+          name: battery-doctor-1.2.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30

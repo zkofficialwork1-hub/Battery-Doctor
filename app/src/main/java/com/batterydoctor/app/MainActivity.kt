@@ -89,7 +89,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
                 when (page) {
                     Page.HOME -> Home(state) { pageKey = Page.BATTERY.name }
                     Page.BATTERY -> Battery(state)
-                    Page.DRAIN -> Drain(state)
+                    Page.DRAIN -> Drain(state, context)
                     Page.OPTIMIZE -> Optimize(context)
                     Page.DEVICE -> Device(state)
                     Page.SETTINGS -> AppSettings(context)
@@ -121,7 +121,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
         BatteryHero(state.battery); HealthCard(state.battery, onBattery)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Metric("Temperature", state.battery.temperatureC?.let { "%.1f°C".format(it) } ?: "Unavailable", Icons.Default.Thermostat, Modifier.weight(1f)); Metric("Voltage", state.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", Icons.Default.Bolt, Modifier.weight(1f)) }
         Section("Live reading") { InfoRow("Level", "${state.battery.level}%", "Updates from Android battery broadcasts"); InfoRow("Charging", state.battery.status, state.battery.source); InfoRow("Current", state.battery.currentMa?.let { "$it mA" } ?: "Unavailable", "Only shown when the device exposes it") }
-        Section("Today") { Text("Battery level history", color = Muted); MiniChart(state.history); Text(if (state.history.size > 1) "${state.history.last()}% current • ${state.history.first()}% oldest sample" else "Collecting samples as battery updates arrive", color = Muted, style = MaterialTheme.typography.bodySmall) }
+        Section("Today") { Text("Battery level history", color = Muted); MiniChart(state.history.map { it.level }); Text(if (state.history.size > 1) "${state.history.last().level}% current • ${state.history.first().level}% oldest sample" else "Collecting samples as battery updates arrive", color = Muted, style = MaterialTheme.typography.bodySmall) }
         OutlinedButton(onClick = onBattery, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Open Battery details") }
     }
 }
@@ -134,7 +134,8 @@ private enum class Page(val title: String, val icon: ImageVector) {
             InfoRow("Voltage", state.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", "BatteryManager.EXTRA_VOLTAGE")
             InfoRow("Charging current", state.battery.currentMa?.let { "$it mA" } ?: "Unavailable", "Reported by the device when supported")
             InfoRow("Power source", state.battery.source, state.battery.status); InfoRow("Technology", state.battery.technology, "Reported by Android")
-            InfoRow("Charge counter", state.battery.chargeCounterMah?.let { "$it mAh" } ?: "Unavailable", "This is not a design-capacity reading")
+            InfoRow("Device condition", state.battery.deviceHealth, "BatteryManager.EXTRA_HEALTH")
+            InfoRow("Charge counter", state.battery.chargeCounterMah?.let { "$it mAh" } ?: "Unavailable", "This is remaining charge, not design capacity")
         }
         Notice("Recovery guidance", "Calibration may improve percentage reporting, but no app can chemically restore capacity lost by lithium-ion aging.")
     }
@@ -162,8 +163,27 @@ private enum class Page(val title: String, val icon: ImageVector) {
     Box(Modifier.size(116.dp), Alignment.Center) { Canvas(Modifier.fillMaxSize()) { drawArc(Color(0xFF252B3A), -90f, 360f, false, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round)); drawArc(Mint, -90f, 360f * progress, false, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round)) }; Text("$level%", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
 }
 
-@Composable private fun Drain(state: DiagnosticState) {
-    Scroll { Section("Drain analyzer") { Text("Local battery samples", color = Muted); MiniChart(state.history); InfoRow("Average drain", "Collecting data", "At least two time-separated samples are needed"); InfoRow("Screen-on drain", "Unavailable", "Android restricts this attribution without privileged access"); InfoRow("High-drain apps", "Unavailable", "System battery statistics are protected on many devices") }; Notice("Privacy", "Samples stay on this device. Battery Doctor does not need app usage, contacts, or location data.") }
+@Composable private fun Drain(state: DiagnosticState, context: Context) {
+    Scroll {
+        Section("Drain analyzer") {
+            Text("Local battery samples", color = Muted)
+            MiniChart(state.history.map { it.level })
+            InfoRow("Screen-on time", if (state.screenOnMinutes > 0) "${state.screenOnMinutes} min" else "Collecting data", "Tracked from screen state broadcasts")
+            InfoRow("Screen-on drain", state.screenOnDrainPerHour?.let { "%.1f%%/hour (estimated)".format(it) } ?: "Estimate unavailable", "Requires at least 10 minutes of valid screen-on samples")
+        }
+        Section("Most-used apps (usage-based estimate)") {
+            if (!state.usageAccessGranted) {
+                Text("Usage Access is optional. Foreground time is not actual battery consumption.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Grant Usage Access") }
+            } else if (state.mostUsedApps.isEmpty()) {
+                Text("No foreground usage data is available for the last 24 hours.", color = Muted)
+            } else {
+                state.mostUsedApps.forEach { app -> InfoRow(app.label, "${app.foregroundMinutes} min", app.packageName) }
+                Text("Foreground time only; this does not measure actual battery consumption.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Notice("Privacy", "Usage Access is never collected or transmitted. Data is queried locally only after you grant Android's permission.")
+    }
 }
 
 private enum class OptimizationAction { BATTERY_SAVER, DISPLAY, BATTERY_USAGE, TEMPERATURE, CHARGING_HABIT }
@@ -203,7 +223,15 @@ private fun openAppDetails(context: Context): Boolean {
 }
 
 @Composable private fun AppSettings(context: Context) {
-    Scroll { Section("Settings") { ActionRow("Notification permission", "Open app notification settings", Icons.Default.Notifications) { val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName); if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent) else Toast.makeText(context, "Notification settings are unavailable", Toast.LENGTH_SHORT).show() }; InfoRow("Sampling", "On battery broadcasts", "No polling loop; Android reports changes"); InfoRow("Data", "On-device only", "Battery history is stored locally in Room") }; Notice("About unavailable data", "Design capacity, cycle count, per-app drain, and charge-limit control depend on OEM hardware or privileged APIs and may not be available to regular apps.") }
+    Scroll {
+        Section("Settings") {
+            ActionRow("Usage Access", "Open Android's optional usage access screen", Icons.Default.BarChart) { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+            InfoRow("Sampling", "On battery and screen broadcasts", "No polling loop; Android reports changes")
+            InfoRow("Data", "On-device only", "Battery history is stored locally in Room")
+            InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "Installed application version")
+        }
+        Notice("About unavailable data", "Design capacity, cycle count, per-app battery attribution, and charge-limit control depend on OEM hardware or privileged APIs. Battery Doctor never fabricates these values.")
+    }
 }
 
 @Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Card(colors = CardDefaults.cardColors(containerColor = Card), shape = RoundedCornerShape(20.dp)) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content) } } }
