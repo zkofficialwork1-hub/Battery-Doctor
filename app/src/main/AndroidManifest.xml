@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- Needed only to report whether the device currently has network connectivity; no network access is requested. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:theme="@style/Theme.BatteryDoctor" android:label="Battery Doctor" android:allowBackup="false" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
