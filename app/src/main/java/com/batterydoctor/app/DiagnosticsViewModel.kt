@@ -28,9 +28,15 @@ class DiagnosticsViewModel(app: Application) : AndroidViewModel(app) {
                 val minutes = screenOnPairs.sumOf { (a, b) -> (b.timestamp - a.timestamp) / 60_000L }
                 val drop = screenOnPairs.sumOf { (a, b) -> (a.level - b.level).coerceAtLeast(0) }
                 val rate = if (minutes >= 10 && drop > 0) drop * 60.0 / minutes else null
-                _state.update { it.copy(history = ordered, screenOnMinutes = minutes, screenOnDrainPerHour = rate) }
+                val capacity = CapacityAnalyzer.analyze(ordered, repo.userDesignCapacityMah())
+                _state.update { it.copy(history = ordered, screenOnMinutes = minutes, screenOnDrainPerHour = rate, capacity = capacity) }
             }
         }
+    }
+
+    fun saveDesignCapacityMah(value: Double?) {
+        repo.saveUserDesignCapacityMah(value)
+        _state.update { it.copy(capacity = CapacityAnalyzer.analyze(it.history, value)) }
     }
 
     fun refresh() {

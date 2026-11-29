@@ -2,7 +2,7 @@ package com.batterydoctor.app.data
 
 data class BatterySnapshot(
     val level: Int = 0, val temperatureC: Float? = null, val voltageV: Float? = null,
-    val currentMa: Int? = null, val chargeCounterMah: Int? = null, val status: String = "Unknown",
+    val currentMa: Int? = null, val currentAverageMa: Int? = null, val chargeCounterMah: Double? = null, val status: String = "Unknown",
     val source: String = "Unknown", val technology: String = "Unavailable",
     val deviceHealth: String = "Unavailable",
     val healthPercent: Int? = null,
@@ -24,9 +24,39 @@ data class DiagnosticState(
     val screenOnDrainPerHour: Double? = null,
     val usageAccessGranted: Boolean = false,
     val mostUsedApps: List<UsageApp> = emptyList(),
+    val capacity: CapacityAnalysis = CapacityAnalysis(),
     val isLoading: Boolean = true,
     val errorMessage: String? = null,
     val lastUpdated: Long? = null
 )
 
 data class UsageApp(val packageName: String, val label: String, val foregroundMinutes: Long)
+
+data class CapacitySegment(
+    val startLevel: Int,
+    val endLevel: Int,
+    val durationMinutes: Long,
+    val energyMah: Double,
+    val rateMahPerHour: Double,
+    val averageTemperatureC: Double?,
+    val charging: Boolean
+)
+
+data class CapacityPoint(val timestamp: Long, val estimatedCapacityMah: Double)
+
+data class CapacityAnalysis(
+    val estimatedUsableCapacityMah: Double? = null,
+    val estimatedFullChargeCapacityMah: Double? = null,
+    val designCapacityMah: Double? = null,
+    val designCapacitySource: String = "Unavailable — Android does not expose a universal design capacity API",
+    val healthPercent: Int? = null,
+    val degradationPercent: Int? = null,
+    val remainingCapacityMah: Double? = null,
+    val confidence: String = "Low",
+    val validMeasurementCount: Int = 0,
+    val collectionPeriod: String = "Not enough valid measurements",
+    val chargingSegments: List<CapacitySegment> = emptyList(),
+    val dischargingSegments: List<CapacitySegment> = emptyList(),
+    val capacityTrend: List<CapacityPoint> = emptyList(),
+    val userDesignCapacityMah: Double? = null
+)

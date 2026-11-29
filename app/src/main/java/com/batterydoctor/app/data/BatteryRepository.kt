@@ -22,10 +22,13 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class BatteryRepository(context: Context) {
     private val app = context.applicationContext
-    private val db = Room.databaseBuilder(app, UsageDatabase::class.java, "battery_doctor.db").addMigrations(MIGRATION_1_2).build()
+    private val db = Room.databaseBuilder(app, UsageDatabase::class.java, "battery_doctor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+    private val preferences = app.getSharedPreferences("battery_doctor_preferences", Context.MODE_PRIVATE)
     val samples: Flow<List<BatterySample>> = db.samples().recent()
 
     fun batteryFlow(): Flow<BatterySnapshot> = callbackFlow {
@@ -72,8 +75,9 @@ class BatteryRepository(context: Context) {
         }
         val temperature = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.let { if (it == Int.MIN_VALUE) null else it / 10f }
         val voltage = battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)?.takeIf { it > 0 }?.div(1000f)
-        val counter = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 }?.toInt()?.div(1000)
-        val current = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE }?.div(1000)
+        val counter = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER).takeIf { it > 0 }?.div(1000.0)
+        val current = propertyMilliamps(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        val averageCurrent = propertyMilliamps(bm, BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
         val condition = when (battery?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE)) {
             BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
             BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheating"
@@ -86,7 +90,7 @@ class BatteryRepository(context: Context) {
         // The charge counter is remaining charge, not either capacity, so health stays unavailable.
         return BatterySnapshot(
             level = if (scale > 0) (level * 100 / scale).coerceIn(0, 100) else 0,
-            temperatureC = temperature, voltageV = voltage, currentMa = current, chargeCounterMah = counter,
+            temperatureC = temperature, voltageV = voltage, currentMa = current, currentAverageMa = averageCurrent, chargeCounterMah = counter,
             status = status, source = plugged, technology = battery?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Unavailable",
             deviceHealth = condition, screenOn = screenOn
         )
@@ -102,7 +106,27 @@ class BatteryRepository(context: Context) {
         return DeviceSnapshot(Build.BRAND, Build.MANUFACTURER, Build.MODEL, "Android ${Build.VERSION.RELEASE}", Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.firstOrNull() ?: "Unavailable", format(memory.totalMem), format(memory.availMem), format(total), format(total - free), format(free), "${metrics.widthPixels} × ${metrics.heightPixels}", "${display.refreshRate.toInt()} Hz", formatUptime(), network)
     }
 
-    suspend fun record(snapshot: BatterySnapshot) = db.samples().insert(BatterySample(timestamp = System.currentTimeMillis(), level = snapshot.level, temperatureC = snapshot.temperatureC, charging = snapshot.status == "Charging" || snapshot.status == "Full", screenOn = snapshot.screenOn))
+    suspend fun record(snapshot: BatterySnapshot) = db.samples().insert(
+        BatterySample(
+            timestamp = System.currentTimeMillis(),
+            level = snapshot.level,
+            temperatureC = snapshot.temperatureC,
+            voltageV = snapshot.voltageV,
+            currentNowMa = snapshot.currentMa,
+            currentAverageMa = snapshot.currentAverageMa,
+            chargeCounterMah = snapshot.chargeCounterMah,
+            charging = snapshot.status == "Charging" || snapshot.status == "Full",
+            screenOn = snapshot.screenOn
+        )
+    )
+
+    fun userDesignCapacityMah(): Double? = preferences.getString(KEY_DESIGN_CAPACITY, null)?.toDoubleOrNull()?.takeIf { it > 0.0 }
+
+    fun saveUserDesignCapacityMah(value: Double?) {
+        preferences.edit().apply {
+            if (value == null) remove(KEY_DESIGN_CAPACITY) else putString(KEY_DESIGN_CAPACITY, value.toString())
+        }.apply()
+    }
 
     fun hasUsageAccess(): Boolean {
         val ops = app.getSystemService(AppOpsManager::class.java)
@@ -121,10 +145,20 @@ class BatteryRepository(context: Context) {
     }
 
     private fun isScreenOn(): Boolean = app.getSystemService(PowerManager::class.java)?.isInteractive ?: false
+    private fun propertyMilliamps(manager: BatteryManager, property: Int): Int? = manager.getLongProperty(property).takeIf { it != Long.MIN_VALUE && abs(it) > 0L }?.div(1000.0)?.roundToInt()
     private fun format(bytes: Long) = "%.1f GB".format(bytes / 1_000_000_000.0)
     private fun formatUptime(): String { val mins = TimeUnit.MILLISECONDS.toMinutes(SystemClock.elapsedRealtime()); return "${mins / 60}h ${mins % 60}m" }
 
     companion object {
+        private const val KEY_DESIGN_CAPACITY = "user_design_capacity_mah"
         val MIGRATION_1_2 = object : Migration(1, 2) { override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE battery_samples ADD COLUMN screenOn INTEGER NOT NULL DEFAULT 0") } }
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE battery_samples ADD COLUMN voltageV REAL")
+                db.execSQL("ALTER TABLE battery_samples ADD COLUMN currentNowMa INTEGER")
+                db.execSQL("ALTER TABLE battery_samples ADD COLUMN currentAverageMa INTEGER")
+                db.execSQL("ALTER TABLE battery_samples ADD COLUMN chargeCounterMah REAL")
+            }
+        }
     }
 }

@@ -46,7 +46,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.batterydoctor.app.data.BatterySnapshot
+import com.batterydoctor.app.data.CapacityAnalysis
 import com.batterydoctor.app.data.DiagnosticState
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,7 +98,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
             Box(Modifier.weight(1f)) {
                 when (page) {
                     Page.HOME -> Home(state) { pageKey = Page.BATTERY.name }
-                    Page.BATTERY -> Battery(state)
+                    Page.BATTERY -> Battery(state, vm::saveDesignCapacityMah)
                     Page.DRAIN -> Drain(state, context)
                     Page.OPTIMIZE -> Optimize(context)
                     Page.DEVICE -> Device(state)
@@ -157,7 +159,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
 
 @Composable private fun Home(state: DiagnosticState, onBattery: () -> Unit) {
     Scroll {
-        BatteryHero(state.battery); HealthCard(state.battery, onBattery)
+        BatteryHero(state.battery); HealthCard(state.battery, state.capacity, onBattery)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Metric("Temperature", state.battery.temperatureC?.let { "%.1f°C".format(it) } ?: "Unavailable", Icons.Default.Thermostat, Modifier.weight(1f)); Metric("Voltage", state.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", Icons.Default.Bolt, Modifier.weight(1f)) }
         Section("Live reading") { InfoRow("Level", "${state.battery.level}%", "Updates from Android battery broadcasts"); InfoRow("Charging", state.battery.status, state.battery.source); InfoRow("Current", state.battery.currentMa?.let { "$it mA" } ?: "Unavailable", "Only shown when the device exposes it") }
         Section("Today") { Text("Battery level history", color = Muted); MiniChart(state.history.map { it.level }); Text(if (state.history.size > 1) "${state.history.last().level}% current • ${state.history.first().level}% oldest sample" else "Collecting samples as battery updates arrive", color = Muted, style = MaterialTheme.typography.bodySmall) }
@@ -165,18 +167,39 @@ private enum class Page(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun Battery(state: DiagnosticState) {
+@Composable private fun Battery(state: DiagnosticState, saveDesignCapacity: (Double?) -> Unit) {
+    var showDesignCapacityDialog by rememberSaveable { mutableStateOf(false) }
+    var designCapacityText by rememberSaveable { mutableStateOf("") }
     Scroll {
-        BatteryHero(state.battery); HealthCard(state.battery)
+        BatteryHero(state.battery); HealthCard(state.battery, state.capacity)
+        CapacityDashboard(state.capacity) {
+            designCapacityText = state.capacity.userDesignCapacityMah?.toString() ?: ""
+            showDesignCapacityDialog = true
+        }
         Section("Battery readings") {
             InfoRow("Temperature", state.battery.temperatureC?.let { "%.1f°C".format(it) } ?: "Unavailable", "BatteryManager.EXTRA_TEMPERATURE")
             InfoRow("Voltage", state.battery.voltageV?.let { "%.2f V".format(it) } ?: "Unavailable", "BatteryManager.EXTRA_VOLTAGE")
             InfoRow("Charging current", state.battery.currentMa?.let { "$it mA" } ?: "Unavailable", "Reported by the device when supported")
+            InfoRow("Average current", state.battery.currentAverageMa?.let { "$it mA" } ?: "Unavailable", "BatteryManager average current property when supported")
             InfoRow("Power source", state.battery.source, state.battery.status); InfoRow("Technology", state.battery.technology, "Reported by Android")
             InfoRow("Device condition", state.battery.deviceHealth, "BatteryManager.EXTRA_HEALTH")
-            InfoRow("Charge counter", state.battery.chargeCounterMah?.let { "$it mAh" } ?: "Unavailable", "This is remaining charge, not design capacity")
+            InfoRow("Charge counter", state.battery.chargeCounterMah?.let(::formatMah) ?: "Unavailable", "Remaining charge reported by BatteryManager; not design capacity")
         }
         Notice("Recovery guidance", "Calibration may improve percentage reporting, but no app can chemically restore capacity lost by lithium-ion aging.")
+    }
+    if (showDesignCapacityDialog) {
+        AlertDialog(
+            onDismissRequest = { showDesignCapacityDialog = false },
+            title = { Text("Optional design capacity") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Enter the manufacturer's rated capacity from the device box or service documentation. This value is user-provided and makes health an estimate.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = designCapacityText, onValueChange = { designCapacityText = it.filter { char -> char.isDigit() || char == '.' } }, label = { Text("Capacity in mAh") }, singleLine = true)
+                }
+            },
+            dismissButton = { TextButton(onClick = { saveDesignCapacity(null); showDesignCapacityDialog = false }) { Text("Clear") } },
+            confirmButton = { TextButton(onClick = { saveDesignCapacity(designCapacityText.toDoubleOrNull()?.takeIf { it > 0.0 }); showDesignCapacityDialog = false }) { Text("Save") } }
+        )
     }
 }
 
@@ -186,14 +209,40 @@ private enum class Page(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun HealthCard(battery: BatterySnapshot, onClick: (() -> Unit)? = null) {
+@Composable private fun HealthCard(battery: BatterySnapshot, capacity: CapacityAnalysis, onClick: (() -> Unit)? = null) {
     val modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF182B29)), shape = RoundedCornerShape(20.dp)) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.HealthAndSafety, null, tint = Mint, modifier = Modifier.size(30.dp)); Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) { Text("Battery health", fontWeight = FontWeight.Bold); Text(battery.healthPercent?.let { "$it% (estimated)" } ?: battery.healthLabel, color = if (battery.healthPercent == null) Muted else Mint); Text("Requires reliable design and full-charge capacity readings", color = Muted, style = MaterialTheme.typography.bodySmall) }
+            Column(Modifier.weight(1f)) { Text("Battery health", fontWeight = FontWeight.Bold); Text(capacity.healthPercent?.let { "$it% (estimated)" } ?: "Battery health percentage unavailable on this device.", color = if (capacity.healthPercent == null) Muted else Mint); Text(capacity.estimatedUsableCapacityMah?.let { "Usable capacity estimate: ${formatMah(it)}" } ?: "Collecting charge-counter measurements", color = Muted, style = MaterialTheme.typography.bodySmall) }
             if (onClick != null) Icon(Icons.Default.ChevronRight, "Open battery details", tint = Muted)
         }
+    }
+}
+
+@Composable private fun CapacityDashboard(capacity: CapacityAnalysis, onDesignCapacity: () -> Unit) {
+    Section("Capacity & health analysis") {
+        InfoRow("Health", capacity.healthPercent?.let { "$it% (estimated)" } ?: "Unavailable", if (capacity.healthPercent == null) "Needs a reliable capacity estimate and a design capacity" else "Calculated from estimated full-charge capacity and user-provided design capacity")
+        InfoRow("Usable capacity", capacity.estimatedUsableCapacityMah?.let(::formatMah) ?: "Collecting data", "Estimated from charge-counter change over a real level change")
+        InfoRow("Full-charge estimate", capacity.estimatedFullChargeCapacityMah?.let(::formatMah) ?: "Unavailable", "Extrapolated only from charge-counter readings near 95–100%; not a manufacturer value")
+        InfoRow("Design capacity", capacity.designCapacityMah?.let(::formatMah) ?: "Unavailable", capacity.designCapacitySource)
+        InfoRow("Remaining usable charge", capacity.remainingCapacityMah?.let(::formatMah) ?: "Unavailable", "Current BatteryManager charge counter")
+        InfoRow("Confidence", capacity.confidence, "${capacity.validMeasurementCount} valid measurement segment(s); collected ${capacity.collectionPeriod}")
+        capacity.healthPercent?.let { InfoRow("Degradation", "${capacity.degradationPercent}% estimated", "Relative to the user-provided design capacity") }
+        if (capacity.capacityTrend.size > 1) {
+            Text("Capacity trend", color = Muted)
+            CapacityChart(capacity.capacityTrend.map { it.estimatedCapacityMah })
+        } else {
+            Text("Keep using the phone normally while Battery Doctor observes charging and discharging. No artificial discharge test is performed.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        capacity.chargingSegments.lastOrNull()?.let { segment ->
+            InfoRow("Latest charging segment", "${segment.startLevel}% → ${segment.endLevel}%", "${segment.durationMinutes} min • ${formatMah(segment.energyMah)} • ${segment.rateMahPerHour.roundToInt()} mAh/hour estimated")
+        }
+        capacity.dischargingSegments.lastOrNull()?.let { segment ->
+            InfoRow("Latest discharge segment", "${segment.startLevel}% → ${segment.endLevel}%", "${segment.durationMinutes} min • ${formatMah(segment.energyMah)} • ${segment.rateMahPerHour.roundToInt()} mAh/hour estimated")
+        }
+        OutlinedButton(onClick = onDesignCapacity, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text(if (capacity.userDesignCapacityMah == null) "Add optional design capacity" else "Edit design capacity") }
+        Text("Battery percentage is rounded by Android and hardware reporting varies. These are estimates, not laboratory measurements.", color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -281,3 +330,5 @@ private fun openAppDetails(context: Context): Boolean {
 @Composable private fun InfoRow(label: String, value: String, detail: String) { Column { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, color = Muted); Text(value, fontWeight = FontWeight.SemiBold) }; Text(detail, color = Muted, style = MaterialTheme.typography.bodySmall) } }
 @Composable private fun Notice(title: String, body: String) { Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF182B29)), shape = RoundedCornerShape(18.dp)) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) { Icon(Icons.Default.Info, null, tint = Mint); Spacer(Modifier.width(12.dp)); Column { Text(title, fontWeight = FontWeight.Bold); Text(body, color = Muted, style = MaterialTheme.typography.bodySmall) } } } }
 @Composable private fun MiniChart(values: List<Int>) { Canvas(Modifier.fillMaxWidth().height(100.dp)) { if (values.size > 1) { val min = values.min().toFloat(); val max = values.max().toFloat().coerceAtLeast(min + 1); val path = Path(); values.forEachIndexed { index, value -> val x = index * size.width / (values.size - 1); val y = size.height - ((value - min) / (max - min) * size.height); if (index == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, Mint, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } else drawLine(Muted, Offset(0f, 50f), Offset(size.width, 50f), 2.dp.toPx()) } }
+@Composable private fun CapacityChart(values: List<Double>) { Canvas(Modifier.fillMaxWidth().height(100.dp)) { if (values.size > 1) { val min = values.minOrNull() ?: 0.0; val max = values.maxOrNull()?.coerceAtLeast(min + 1.0) ?: 1.0; val path = Path(); values.forEachIndexed { index, value -> val x = index * size.width / (values.size - 1); val y = size.height - (((value - min) / (max - min)).toFloat() * size.height); if (index == 0) path.moveTo(x, y) else path.lineTo(x, y) }; drawPath(path, Mint, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) } else drawLine(Muted, Offset(0f, 50f), Offset(size.width, 50f), 2.dp.toPx()) } }
+private fun formatMah(value: Double): String = "${value.roundToInt()} mAh"
