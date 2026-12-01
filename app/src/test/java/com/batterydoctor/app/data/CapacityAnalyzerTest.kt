@@ -31,7 +31,7 @@ class CapacityAnalyzerTest {
             sample(120, 60, 2400.0, true), sample(180, 70, 2800.0, true),
             sample(240, 80, 3200.0, true), sample(300, 90, 3600.0, true),
             sample(360, 100, 4000.0, true), sample(420, 90, 3600.0, false)
-        ), 4000.0)
+        ), 5000.0)
         assertEquals("Medium", result.confidence)
         assertTrue(result.isPreliminary)
         assertEquals(4000.0, result.estimatedUsableCapacityMah ?: 0.0, 0.01)
