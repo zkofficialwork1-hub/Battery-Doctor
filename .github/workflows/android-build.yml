@@ -94,10 +94,10 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
           echo "Standalone APK verified: $APK"
 
-      - name: Upload Android 13 fixed APK
+      - name: Upload standalone APK (artifact download is a ZIP)
         uses: actions/upload-artifact@v4
         with:
-          name: battery-doctor-1.4.0-debug
+          name: battery-doctor-1.4.0-standalone-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

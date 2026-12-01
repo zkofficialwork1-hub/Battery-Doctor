@@ -29,7 +29,7 @@ The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## GitHub Actions build
 
-`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, verifies that no app-level expiry logic exists, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.4.0-debug` artifact for 30 days. The artifact retention period is a GitHub Actions storage setting and is not an app trial or expiry.
+`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, verifies that no app-level expiry logic exists, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.4.0-standalone-apk` artifact for 30 days. GitHub downloads artifacts as ZIP files: extract the downloaded artifact ZIP first, then install the contained `app-debug.apk`. The artifact retention period is a GitHub Actions storage setting and is not an app trial or expiry.
 
 To publish this project:
 
