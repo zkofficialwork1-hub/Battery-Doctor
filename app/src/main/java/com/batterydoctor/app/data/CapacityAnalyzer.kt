@@ -7,6 +7,8 @@ import kotlin.math.roundToInt
 /** Evidence-based capacity analysis. Battery percentage alone is never converted to mAh. */
 object CapacityAnalyzer {
     private const val MAX_GAP_MINUTES = 6L * 60L
+    const val MINIMUM_OBSERVATION_MINUTES = 3L * 60L
+    const val TARGET_OBSERVATION_MINUTES = 18L * 60L
 
     private data class Candidate(
         val timestamp: Long, val startLevel: Int, val endLevel: Int,
@@ -61,6 +63,9 @@ object CapacityAnalyzer {
             validMeasurementCount = accepted.size, observationMinutes = observationMinutes,
             chargingSessionCount = chargingSessions, dischargingSessionCount = dischargingSessions,
             counterReliability = counterReliability, consistencyPercent = consistencyPercent,
+            isPreliminary = confidence == "Medium" && observationMinutes < TARGET_OBSERVATION_MINUTES,
+            minimumObservationMinutes = MINIMUM_OBSERVATION_MINUTES,
+            targetObservationMinutes = TARGET_OBSERVATION_MINUTES,
             collectionPeriod = if (first != null && last != null && last >= first) formatPeriod(last - first) else "Not enough valid measurements",
             chargingSegments = charging.map { it.toSegment() }, dischargingSegments = discharging.map { it.toSegment() },
             capacityTrend = accepted.map { CapacityPoint(it.timestamp, it.fullCapacityMah) }, userDesignCapacityMah = userDesignCapacityMah
@@ -101,8 +106,8 @@ object CapacityAnalyzer {
 
     private fun confidenceFor(valid: Int, minutes: Long, charging: Int, discharging: Int,
                               reliability: String, consistency: Double?): String = when {
-        valid >= 8 && minutes >= 24 * 60 && charging >= 3 && discharging >= 3 && reliability == "High" && (consistency ?: 100.0) <= 15.0 -> "High"
-        valid >= 4 && minutes >= 6 * 60 && charging >= 2 && discharging >= 2 && reliability in setOf("High", "Medium") && (consistency ?: 100.0) <= 25.0 -> "Medium"
+        valid >= 8 && minutes >= TARGET_OBSERVATION_MINUTES && charging >= 2 && discharging >= 2 && reliability == "High" && (consistency ?: 100.0) <= 15.0 -> "High"
+        valid >= 4 && minutes >= MINIMUM_OBSERVATION_MINUTES && charging >= 1 && discharging >= 1 && reliability in setOf("High", "Medium") && (consistency ?: 100.0) <= 25.0 -> "Medium"
         else -> "Low"
     }
 
@@ -114,9 +119,9 @@ object CapacityAnalyzer {
 
     private fun requirementsFor(confidence: String, valid: Int, minutes: Long, charging: List<Candidate>,
                                 discharging: List<Candidate>, reliability: String, consistency: Double?) = when (confidence) {
-        "High" -> "High confidence requires at least 8 valid segments, 3 charging and 3 discharging sessions, 24 hours, reliable counters and consistency within 15%."
-        "Medium" -> "Medium confidence requires at least 4 valid segments, 2 charging and 2 discharging sessions, 6 hours, counter data and consistency within 25%. Current: $valid segments, ${minutes}m, ${charging.map { it.sessionIndex }.distinct().size} charging sessions, ${discharging.map { it.sessionIndex }.distinct().size} discharging sessions, $reliability counters, ${consistency?.let { "%.1f".format(it) } ?: "unknown"}% variation."
-        else -> "Need valid charge-counter changes across separate charging and discharging sessions. Percentage alone is not enough; incomplete, duplicate or sudden-jump readings are rejected."
+        "High" -> "High confidence requires at least 8 valid segments, 2 charging and 2 discharging sessions, 18 hours, reliable counters and consistency within 15%."
+        "Medium" -> "Preliminary confidence requires at least 4 valid segments, 1 charging and 1 discharging session, 3 hours, counter data and consistency within 25%. Current: $valid segments, ${minutes}m, ${charging.map { it.sessionIndex }.distinct().size} charging sessions, ${discharging.map { it.sessionIndex }.distinct().size} discharging sessions, $reliability counters, ${consistency?.let { "%.1f".format(it) } ?: "unknown"}% variation."
+        else -> "Need valid charge-counter changes across separate charging and discharging sessions. The first target is 3 hours; collection continues toward 18 hours. Percentage alone is not enough; incomplete, duplicate or sudden-jump readings are rejected."
     }
 
     private fun robustFilter(values: List<Double>): List<Double> {

@@ -71,8 +71,8 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/battery-doctor-badging.txt
           grep -F "sdkVersion:'26'" /tmp/battery-doctor-badging.txt
           grep -F "targetSdkVersion:'35'" /tmp/battery-doctor-badging.txt
-          grep -F "versionName='1.3.0'" /tmp/battery-doctor-badging.txt
-          grep -F "versionCode='3'" /tmp/battery-doctor-badging.txt
+          grep -F "versionName='1.4.0'" /tmp/battery-doctor-badging.txt
+          grep -F "versionCode='4'" /tmp/battery-doctor-badging.txt
           grep -F "uses-permission: name='android.permission.PACKAGE_USAGE_STATS'" /tmp/battery-doctor-badging.txt
           if grep -Eq "android.permission.(INTERNET|POST_NOTIFICATIONS|FOREGROUND_SERVICE)" /tmp/battery-doctor-badging.txt; then
             echo "Unexpected network/foreground/notification permission present"
@@ -97,7 +97,7 @@ jobs:
       - name: Upload Android 13 fixed APK
         uses: actions/upload-artifact@v4
         with:
-          name: battery-doctor-1.3.0-debug
+          name: battery-doctor-1.4.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

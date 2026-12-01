@@ -214,7 +214,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF182B29)), shape = RoundedCornerShape(20.dp)) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.HealthAndSafety, null, tint = Mint, modifier = Modifier.size(30.dp)); Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) { Text("Battery health", fontWeight = FontWeight.Bold); Text(capacity.healthPercent?.let { "$it% (estimated)" } ?: "Battery health percentage unavailable on this device.", color = if (capacity.healthPercent == null) Muted else Mint); Text(capacity.estimatedUsableCapacityMah?.let { "Usable capacity estimate: ${formatMah(it)}" } ?: "Collecting charge-counter measurements", color = Muted, style = MaterialTheme.typography.bodySmall) }
+            Column(Modifier.weight(1f)) { Text("Battery health", fontWeight = FontWeight.Bold); Text(capacity.healthPercent?.let { "$it%${if (capacity.isPreliminary) " (preliminary estimate)" else " (estimated)"}" } ?: "Battery health percentage unavailable on this device.", color = if (capacity.healthPercent == null) Muted else Mint); Text(capacity.estimatedUsableCapacityMah?.let { "Usable capacity estimate: ${formatMah(it)}" } ?: "Collecting charge-counter measurements", color = Muted, style = MaterialTheme.typography.bodySmall) }
             if (onClick != null) Icon(Icons.Default.ChevronRight, "Open battery details", tint = Muted)
         }
     }
@@ -231,12 +231,15 @@ private enum class Page(val title: String, val icon: ImageVector) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Mint, trackColor = Color(0xFF303633))
         Text("Evidence collection has no arbitrary percentage; confidence changes only when valid measurements support it.", color = Muted, style = MaterialTheme.typography.bodySmall)
         InfoRow("Valid segments", capacity.validMeasurementCount.toString(), "Rejected duplicates, incomplete readings and sudden jumps are not counted")
-        InfoRow("Observation time", formatObservation(capacity.observationMinutes), "Total local observation period")
+        InfoRow("Observation time", formatObservation(capacity.observationMinutes), "${formatObservation(capacity.minimumObservationMinutes)} minimum preliminary target; ${formatObservation(capacity.targetObservationMinutes)} maximum target")
         InfoRow("Charging sessions", capacity.chargingSessionCount.toString(), "Separate valid charging periods")
         InfoRow("Discharging sessions", capacity.dischargingSessionCount.toString(), "Separate valid discharging periods")
         InfoRow("Confidence", capacity.confidence, "Charge-counter reliability: ${capacity.counterReliability}")
         Text(capacity.confidenceMessage, color = Mint, style = MaterialTheme.typography.bodySmall)
         Text(capacity.confidenceRequirements, color = Muted, style = MaterialTheme.typography.bodySmall)
+        if (capacity.observationMinutes >= capacity.targetObservationMinutes && capacity.confidence == "Low") {
+            Text("The 18-hour target was reached, but the required evidence is still missing. Continue normal usage; no health value is fabricated.", color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
         capacity.healthPercent?.let { InfoRow("Degradation", "${capacity.degradationPercent}% estimated", "Relative to the user-provided design capacity") }
         if (capacity.capacityTrend.size > 1) {
             Text("Capacity trend", color = Muted)

@@ -1,6 +1,6 @@
 # Battery Doctor
 
-Battery Doctor 1.3.0 is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
+Battery Doctor 1.4.0 is a native Kotlin/Jetpack Compose battery diagnostics app targeting Android 8.0+.
 
 The premium visual identity uses a deep-black, charcoal, emerald and white palette, with an adaptive Android launcher icon, Android 13 monochrome icon, and AndroidX SplashScreen branding. Brand credit: **Designed by Zkofficial**.
 
@@ -29,7 +29,7 @@ The APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## GitHub Actions build
 
-`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, verifies that no app-level expiry logic exists, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.3.0-debug` artifact for 30 days. The artifact retention period is a GitHub Actions storage setting and is not an app trial or expiry.
+`.github/workflows/android-build.yml` runs on pushes and pull requests targeting `main`, and can also be started manually from the **Actions** tab. It installs Temurin JDK 17 and Android SDK platform 35/build-tools 35.0.0, runs tests/lint/debug and release compilation, verifies that no app-level expiry logic exists, validates the APK, and publishes `app-debug.apk` as the `battery-doctor-1.4.0-debug` artifact for 30 days. The artifact retention period is a GitHub Actions storage setting and is not an app trial or expiry.
 
 To publish this project:
 
@@ -50,9 +50,11 @@ The app requires no root access, bootloader unlock, account, cloud service, loca
 ## Release metadata
 
 - Application ID: `com.batterydoctor.app`
-- Version name: `1.3.0`
-- Version code: `3`
+- Version name: `1.4.0`
+- Version code: `4`
 - Minimum SDK: 26
 - Target SDK: 35
 
 There are no trial, subscription, activation, or time-based app locks. Battery history is retained locally without an app-level 30-day deletion policy, and core features work offline. The repository does not contain the signing key or certificate from any prior release. The GitHub Actions debug APK is installable for testing, but update compatibility with an unknown previously installed release cannot be claimed until the original signing certificate is provided and matches.
+
+Battery health analysis begins immediately from Android battery broadcasts and charge-counter readings when available. A preliminary estimate can be considered after at least 3 hours only when there are at least 4 valid segments spanning charging and discharging with consistent counter data. The target observation window is 18 hours; reaching that time never raises confidence by itself. Invalid, duplicate, incomplete, and physically implausible segments are rejected, and insufficient evidence remains Low confidence.
